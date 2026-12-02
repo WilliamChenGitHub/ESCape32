@@ -9,11 +9,11 @@ Features
 
 + Servo PWM, Oneshot125, automatic throttle calibration
 + DSHOT 300/600/1200, bidirectional DSHOT, extended telemetry
-+ Analog/serial/iBUS/SBUS/SBUS2/CRSF input mode
-+ KISS/iBUS/S.Port/CRSF telemetry
++ Analog/serial/iBUS/SBUS/SBUS2/CRSF/EXBUS/HoTT input mode
++ KISS/iBUS/S.Port/CRSF/MSB/HoTT telemetry
 + DSHOT 3D mode, turtle mode, beacon, LED, programming
 + Sine startup mode, brushed mode, hybrid mode (sensored/sensorless)
-+ Proportional brake, drag brake
++ Proportional brake, adjustable drag brake
 + Temperature/voltage/current/stall protection
 + Variable PWM frequency, active freewheeling
 + Customizable startup music/sounds

@@ -17,8 +17,8 @@
 
 #include "common.h"
 
-#define REVISION 14
-#define REVPATCH 2
+#define REVISION 17
+#define REVPATCH 3
 
 const Cfg cfgdata = {
 	.id = 0x32ea,
@@ -36,49 +36,55 @@ const Cfg cfgdata = {
 	.freq_max = FREQ_MAX,       // Maximum PWM frequency (kHz) [16..96]
 	.duty_min = DUTY_MIN,       // Minimum duty cycle (%) [1..100]
 	.duty_max = DUTY_MAX,       // Maximum duty cycle (%) [1..100]
-	.duty_spup = DUTY_SPUP,     // Maximum duty cycle during spin-up (%) [1..25]
+	.duty_spup = DUTY_SPUP,     // Maximum duty cycle during spin-up (%) [1..100]
 	.duty_ramp = DUTY_RAMP,     // Maximum duty cycle ramp (kERPM) [0..100]
 	.duty_rate = DUTY_RATE,     // Duty cycle slew rate (0.1%/ms) [1..100]
 	.duty_drag = DUTY_DRAG,     // Drag brake power (%) [0..100]
-	.duty_lock = DUTY_LOCK,     // Active drag brake (motor lock)
+	.duty_lock = DUTY_LOCK,     // Active drag brake (0 - off, 1 - soft, 2 - hard)
 	.throt_mode = THROT_MODE,   // Throttle mode (0 - forward, 1 - forward/reverse, 2 - forward/brake/reverse, 3 - forward/brake)
 	.throt_rev = THROT_REV,     // Maximum reverse throttle (0 - 100%, 1 - 75%, 2 - 50%, 3 - 25%)
 	.throt_brk = THROT_BRK,     // Maximum brake power (%) [0..100]
 	.throt_set = THROT_SET,     // Preset throttle (%) [0..100]
+	.throt_ztc = THROT_ZTC,     // Zero-throttle coasting
 	.throt_cal = THROT_CAL,     // Automatic throttle calibration
 	.throt_min = THROT_MIN,     // Minimum throttle setpoint (us)
 	.throt_mid = THROT_MID,     // Middle throttle setpoint (us)
 	.throt_max = THROT_MAX,     // Maximum throttle setpoint (us)
 	.analog_min = ANALOG_MIN,   // Minimum analog throttle setpoint (mV)
 	.analog_max = ANALOG_MAX,   // Maximum analog throttle setpoint (mV)
-	.input_mode = INPUT_MODE,   // Input mode (0 - servo/Oneshot125/DSHOT, 1 - analog, 2 - serial, 3 - iBUS, 4 - SBUS/SBUS2, 5 - CRSF)
-	.input_chid = INPUT_CHID,   // Serial channel ID [0 - off, 1..14 - iBUS, 1..16 - SBUS/SBUS2/CRSF]
-	.telem_mode = TELEM_MODE,   // Telemetry mode (0 - KISS, 1 - KISS auto, 2 - iBUS, 3 - S.Port, 4 - CRSF)
-	.telem_phid = TELEM_PHID,   // Telemetry physical ID [0 - off, 1..2 - iBUS, 1..28 - S.Port, 1..4 - SBUS2]
+	.input_mode = INPUT_MODE,   // Input mode (0 - servo/Oneshot125/DSHOT, 1 - analog, 2 - serial, 3 - iBUS, 4 - SBUS/SBUS2, 5 - CRSF, 6 - EXBUS, 7 - HoTT)
+	.input_ch1 = INPUT_CH1,     // Throttle channel [0 - off, 1..32]
+	.input_ch2 = INPUT_CH2,     // Auxiliary channel [0 - off, 1..32]
+	.telem_mode = TELEM_MODE,   // Telemetry mode (0 - KISS, 1 - KISS auto, 2 - iBUS, 3 - S.Port, 4 - CRSF, 5 - MSB, 6 - HoTT)
+	.telem_phid = TELEM_PHID,   // Telemetry physical ID [0 - off, 1..2 - iBUS/MSB, 1..4 - SBUS2, 1..8 - CRSF, 1..28 - S.Port]
 	.telem_poles = TELEM_POLES, // Number of motor poles for RPM telemetry [2..100]
-	.prot_stall = PROT_STALL,   // Stall protection (ERPM) [0 - off, 1800..3200]
+	.telem_volt = TELEM_VOLT,   // Voltage sensor calibration (~0.6%) [-80..160]
+	.telem_curr = TELEM_CURR,   // Current sensor calibration (~0.5%) [-100..200]
+	.prot_stall = PROT_STALL,   // Stall protection (ERPM) [0 - off, 1500..3500]
 	.prot_temp = PROT_TEMP,     // Temperature threshold (C) [0 - off, 60..140]
 	.prot_sens = PROT_SENS,     // Temperature sensor (0 - ESC, 1 - motor, 2 - both)
 	.prot_volt = PROT_VOLT,     // Low voltage cutoff per battery cell (V/10) [0 - off, 28..38]
 	.prot_cells = PROT_CELLS,   // Number of battery cells [0 - auto, 1..24]
-	.prot_curr = PROT_CURR,     // Maximum current (A) [0..500]
+	.prot_curr = PROT_CURR,     // Maximum current (A) [0..999]
+	.prot_park = PROT_PARK,     // Parking speed [0..4]
 	.music = MUSIC,             // Startup music
 	.volume = VOLUME,           // Sound volume (%) [0..100]
 	.beacon = BEACON,           // Beacon volume (%) [0..100]
-	.bec = BEC,                 // BEC voltage control [0..3]
+	.bec = BEC,                 // BEC voltage (0 - 5.5V, 1 - 6.5V, 2 - 7.4V, 3 - 8.4V, 4 - 12V)
 	.led = LED,                 // LED on/off bits [0..15]
 };
 
 __attribute__((__section__(".cfg")))
 Cfg cfg = cfgdata;
 
-int throt, ertm, erpm, temp1, temp2, volt, curr, csum, dshotval, beepval = -1;
-char analog, telreq, telmode, flipdir, beacon, dshotext;
+int throt, brake, ertm, erpm, temp1, temp2, volt, curr, csum, dshotval, beepval = -1;
+char analog, telreq, telmode, telphid, flipdir, beacon, dshotext, rearm, auxup;
+uint32_t tick;
 
-static int oldstep, step, sine, sync, ival, cutback, led;
-static char prep, fast, lock, tick, ready, reverse;
-static uint32_t tickms, tickmsv;
-static volatile char tickmsf;
+static int oldstep, step, sine, ival, cutback;
+static char prep, sync, fast, lock, led, ready, reverse;
+static uint32_t tickv;
+static volatile char tickf;
 #ifndef HALL_MAP
 static const int hall;
 #else
@@ -99,13 +105,13 @@ static int getcode(void) {
 
 /*
 6-step commutation sequence:
- #  +|-  MASK  BEMF
- 1  C|B   110   101
- 2  A|B   011   001
- 3  A|C   101   011
- 4  B|C   110   010
- 5  B|A   011   110
- 6  C|A   101   100
+ #  +|-  COMP  MASK  BEMF
+ 1  C|B   101   110   101
+ 2  A|B   011   011   001
+ 3  A|C   110   101   011
+ 4  B|C   001   110   010
+ 5  B|A   111   011   110
+ 6  C|A   010   101   100
 */
 
 static void nextstep(void) {
@@ -128,23 +134,20 @@ static void nextstep(void) {
 		TIM1_CCR2 = DEAD_TIME + (sinedata[b] * p >> 7);
 		TIM1_CCR3 = DEAD_TIME + (sinedata[c] * p >> 7);
 		TIM1_CR1 = TIM_CR1_CEN | TIM_CR1_ARPE;
-#ifdef RPM_PIN
-		if (step == 1) GPIO(RPM_PORT, BSRR) = 1 << (RPM_PIN + 16);
-		else if (step == 181) GPIO(RPM_PORT, BSRR) = 1 << RPM_PIN;
+#ifdef ERPM_PIN
+		if (step == 1) GPIO(ERPM_PORT, BSRR) = 1 << (ERPM_PIN + 16);
+		else if (step == 181) GPIO(ERPM_PORT, BSRR) = 1 << ERPM_PIN;
 #endif
 		if (prep) return;
 		TIM1_CCMR1 = TIM_CCMR1_OC1PE | TIM_CCMR1_OC1M_PWM1 | TIM_CCMR1_OC2PE | TIM_CCMR1_OC2M_PWM1;
 		TIM1_CCMR2 = TIM_CCMR2_OC3PE | TIM_CCMR2_OC3M_PWM1;
 #ifdef PWM_ENABLE
-		int er = TIM_CCER_CC1E | TIM_CCER_CC2E | TIM_CCER_CC3E;
+		int er = TIM_CCER_CC1E | TIM_CCER_CC1NP | TIM_CCER_CC2E | TIM_CCER_CC2NP | TIM_CCER_CC3E | TIM_CCER_CC3NP;
 #else
-		int er = TIM_CCER_CC1E | TIM_CCER_CC2E | TIM_CCER_CC3E | TIM_CCER_CC1NE | TIM_CCER_CC2NE | TIM_CCER_CC3NE;
+		int er = TIM_CCER_CC1E | TIM_CCER_CC1NE | TIM_CCER_CC2E | TIM_CCER_CC2NE | TIM_CCER_CC3E | TIM_CCER_CC3NE;
 #endif
 #ifdef INVERTED_HIGH
 		er |= TIM_CCER_CC1P | TIM_CCER_CC2P | TIM_CCER_CC3P;
-#endif
-#ifdef PWM_ENABLE
-		er |= TIM_CCER_CC1NP | TIM_CCER_CC2NP | TIM_CCER_CC3NP;
 #endif
 		TIM1_CCER = er;
 		TIM1_EGR = TIM_EGR_UG | TIM_EGR_COMG;
@@ -167,12 +170,13 @@ static void nextstep(void) {
 	} else {
 		if (++step > 6) step = 1;
 	}
-	static const char seq[] = {0x35, 0x19, 0x2b, 0x32, 0x1e, 0x2c}; // Commutation sequence
+	static const uint16_t seq[] = {0x175, 0xd9, 0x1ab, 0x72, 0x1de, 0xac}; // Commutation sequence
 	static int pcc, val, cnt, buf[6];
 	int x = seq[step - 1];
 	int m = x >> 3; // Energized phase mask
 	int p = x & m; // Positive phase
 	int n = ~x & m; // Negative phase
+	int cc = m >> 3 ^ reverse << 2; // Floating phase
 	int m1 = TIM_CCMR1_OC1PE | TIM_CCMR1_OC2PE;
 #ifdef TIM1_CCR5
 	int m2 = TIM_CCMR2_OC3PE;
@@ -181,7 +185,7 @@ static void nextstep(void) {
 	int m2 = TIM_CCMR2_OC3PE | TIM_CCMR2_OC4PE | TIM_CCMR2_OC4M_PWM1;
 	int er = TIM_CCER_CC4E;
 #endif
-	int cc = (step & 1) ^ reverse ? 4 : 0; // BEMF rising/falling
+	if (cfg.throt_ztc && !throt) p = n = 0; // Zero-throttle coasting
 	if (p & 1) {
 		m1 |= TIM_CCMR1_OC1M_PWM1;
 #ifdef PWM_ENABLE
@@ -203,7 +207,6 @@ static void nextstep(void) {
 		m1 |= TIM_CCMR1_OC1M_FORCE_LOW;
 #endif
 		er |= TIM_CCER_CC1NE;
-		cc |= 1;
 	}
 	if (p & 2) {
 		m1 |= TIM_CCMR1_OC2M_PWM1;
@@ -226,7 +229,6 @@ static void nextstep(void) {
 		m1 |= TIM_CCMR1_OC2M_FORCE_LOW;
 #endif
 		er |= TIM_CCER_CC2NE;
-		cc |= 2;
 	}
 	if (p & 4) {
 		m2 |= TIM_CCMR2_OC3M_PWM1;
@@ -249,13 +251,12 @@ static void nextstep(void) {
 		m2 |= TIM_CCMR2_OC3M_FORCE_LOW;
 #endif
 		er |= TIM_CCER_CC3NE;
-		cc |= 3;
 	}
-#ifdef INVERTED_HIGH
-	er |= TIM_CCER_CC1P | TIM_CCER_CC2P | TIM_CCER_CC3P;
-#endif
 #ifdef PWM_ENABLE
 	er |= TIM_CCER_CC1NP | TIM_CCER_CC2NP | TIM_CCER_CC3NP;
+#endif
+#ifdef INVERTED_HIGH
+	er |= TIM_CCER_CC1P | TIM_CCER_CC2P | TIM_CCER_CC3P;
 #endif
 	TIM1_CCMR1 = m1;
 	TIM1_CCMR2 = m2;
@@ -321,9 +322,9 @@ static void nextstep(void) {
 	buf[step - 1] = hall > 4000 ? hall << IFTIM_XRES : ival;
 	if (sync < 6) return;
 	ertm = (buf[0] + buf[1] + buf[2] + buf[3] + buf[4] + buf[5]) >> (IFTIM_XRES + 1); // Electrical revolution time (us)
-#ifdef RPM_PIN
-	if (step == 1) GPIO(RPM_PORT, BSRR) = 1 << (RPM_PIN + 16);
-	else if (step == 4) GPIO(RPM_PORT, BSRR) = 1 << RPM_PIN;
+#ifdef ERPM_PIN
+	if (step == 1) GPIO(ERPM_PORT, BSRR) = 1 << (ERPM_PIN + 16);
+	else if (step == 4) GPIO(ERPM_PORT, BSRR) = 1 << ERPM_PIN;
 #endif
 }
 
@@ -420,21 +421,27 @@ void tim3_isr(void) { // Any change on Hall sensor inputs
 #endif
 
 void adcdata(int t, int u, int v, int c, int a) {
-	static int z = 3300, i, q, st = -1, su = -1, sv = -1, sc = -1, sa = -1;
+	static int z = 3300, st = -1, su = -1, sa = -1;
 	if ((c -= z) >= 0) ready = 1;
 	else {
 		if (!ready) z += c >> 1;
 		c = 0;
 	}
 	temp1 = max((t = smooth(&st, t, 10)) >> 2, 0); // C
-	temp2 = max((u = smooth(&su, TEMP_SENS(u), 10)) >> 2, 0); // C
-	volt = smooth(&sv, v * VOLT_MUL * 131 >> 17, 7); // V/100
-	curr = smooth(&sc, c * CURR_MUL * 205 >> 11, 4); // A/100
+	temp2 = hall || cfg.prot_sens ? max((u = smooth(&su, TEMP_SENS(u), 10)) >> 2, 0) : 0; // C
+#if SENS_CNT >= 1
+	static int sv = -1;
+	volt = smooth(&sv, v * VOLT_MUL * (cfg.telem_volt + 164) >> 14, 7); // V/100
+#endif
+#if SENS_CNT >= 2
+	static int sc = -1, i, q;
+	curr = smooth(&sc, c * CURR_MUL * (cfg.telem_curr + 205) >> 11, 4); // A/100
 	i += curr; // Current integral
-	if (!(tickms & 0x3ff)) {
+	if (!(tick & 0x3ff0)) {
 		csum = (q += i >> 10) * 91 >> 15; // mAh
 		i = 0;
 	}
+#endif
 	if (cfg.prot_temp) { // Temperature protection
 		int x = -(cfg.prot_temp << 2);
 		switch (cfg.prot_sens) {
@@ -457,27 +464,22 @@ void adcdata(int t, int u, int v, int c, int a) {
 void sys_tick_handler(void) {
 	SCB_ICSR = SCB_ICSR_PENDSVSET; // Continue with low priority
 	SCB_SCR = 0; // Resume main loop
-	if (++tick & 15) return; // 16kHz -> 1kHz
-	if (++tickms == tickmsv) tickmsf = 0;
+	if (++tick == tickv) tickf = 0;
 }
 
-void delay(int ms, Func f) {
+void delay(uint32_t x, void (*f)(void)) {
 	__disable_irq();
-	tickmsv = tickms + ms;
-	tickmsf = 1;
+	tickv = tick + x;
+	tickf = 1;
 	__enable_irq();
-	while (tickmsf) f();
+	while (tickf) f();
 }
 
 void pend_sv_handler(void) {
-	static int a = -1;
-	if (telreq && !telmode) { // Telemetry request
-		kisstelem();
-		telreq = 0;
-	}
-	if (tick & 15) return; // 16kHz -> 1kHz
+	sendtelem();
+	if (tick & 0xf) return; // 16kHz -> 1kHz
 	adctrig();
-	if (!(tickms & 31)) autotelem(); // Telemetry every 32ms
+	static char a = -1;
 	int b = cfg.led ? cfg.led : led;
 	if (a != b) ledctl(a = b); // Update LED
 }
@@ -510,19 +512,58 @@ static void beep(void) {
 	int i[10], n = 0, x = beepval, vol = max(cfg.volume, 25);
 	while (i[n++] = x % 10, x /= 10);
 	while (n--) {
-		if (x++) delay(500, delayf);
+		if (x++) delay(8000, delayf);
 		playmusic(values[i[n]], vol);
 	}
 	beepval = -1;
 }
 
+#ifdef PARK_PIN
+static uint8_t park1;
+static uint16_t park2, park3;
+
+static int park(void) {
+	if (!--park3) return 0;
+	if (park1 == 3 || ++park2 < 800) return 1;
+	int x = -1;
+	for (int i = 0, j = 0; j < 4; ++j) {
+		int y = GPIO(PARK_PORT, IDR) & (1 << PARK_PIN);
+		if (x == y) continue;
+		if (++i == 20) return 0; // Unstable signal
+		x = y;
+		j = 0;
+	}
+	switch (park1) {
+		case 0:
+			if (!x) return 1;
+			park1 = 1;
+			break;
+		case 1:
+			if (x) return 1;
+			park1 = 2;
+			park3 = -1;
+			break;
+		case 2:
+			if (!x) return 1;
+			park1 = 3;
+			park3 = (0xffff - park3) >> 1;
+			reverse = !reverse;
+			break;
+	}
+	park2 = 0;
+	return 1;
+}
+#endif
+
 void main(void) {
 	memcpy(_cfg_start, _cfg, _cfg_end - _cfg_start); // Copy configuration to SRAM
 	checkcfg();
 	const int brushed = cfg.brushed;
-	lock = cfg.duty_lock;
 	throt = cfg.throt_set * 20;
+	brake = cfg.duty_drag;
+	lock = cfg.duty_lock;
 	telmode = cfg.telem_mode;
+	telphid = cfg.telem_phid;
 #if defined ANALOG || defined ANALOG_CHAN
 	analog = IO_ANALOG;
 #endif
@@ -548,13 +589,16 @@ void main(void) {
 	TIM_CR1(IFTIM) = TIM_CR1_CEN | TIM_CR1_ARPE | TIM_CR1_URS;
 #ifdef HALL_MAP
 	if (!brushed && getcode() != 7) { // Hybrid mode
-		TIM3_SMCR = TIM_SMCR_SMS_RM | TIM_SMCR_TS_TI1F_ED; // Reset on any edge on TI1
 		TIM3_CCMR1 = TIM_CCMR1_CC1S_IN_TRC | TIM_CCMR1_IC1F_DTF_DIV_8_N_8;
+		TIM3_SMCR = TIM_SMCR_SMS_RM | TIM_SMCR_TS_TI1F_ED; // Reset on any edge on TI1
 		TIM3_CCER = TIM_CCER_CC1E; // IC1 on any edge on TI1
 		TIM3_DIER = TIM_DIER_UIE | TIM_DIER_CC1IE;
 		TIM3_PSC = CLK_MHZ / 2 - 1; // 500ns resolution
 		TIM3_ARR = -1;
 		TIM3_CR1 = TIM_CR1_URS;
+#ifdef USE_XOR
+		TIM3_CR2 = TIM_CR2_TI1S;
+#endif
 		TIM3_EGR = TIM_EGR_UG;
 		TIM3_CR1 = TIM_CR1_CEN | TIM_CR1_ARPE | TIM_CR1_URS;
 		hall = 0x10000;
@@ -565,8 +609,8 @@ void main(void) {
 	STK_CVR = 0;
 	STK_CSR = STK_CSR_ENABLE | STK_CSR_TICKINT | STK_CSR_CLKSOURCE_AHB;
 #ifndef ANALOG
+#if SENS_CNT >= 1
 	int cells = cfg.prot_cells;
-#if SENS_CNT > 0
 	while (!ready) __WFI(); // Wait for sensors
 	if (!cells) cells = (volt + 439) / 440; // Assume maximum 4.4V per battery cell
 #endif
@@ -576,11 +620,13 @@ void main(void) {
 		const char *str = cfg.music;
 		if (str[0] == '~') playsound(_eod, clamp(atoi(str + 1), 0, 100));
 		else playmusic(str, cfg.volume);
+#if SENS_CNT >= 1
 		if (cfg.prot_volt) { // Report the number of battery cells
 			beepval = cells;
-			delay(250, delayf);
+			delay(4000, delayf);
 			beep();
 		}
+#endif
 	}
 	if (cfg.arm || (csr & RCC_CSR_WWDGRSTF)) { // Arming required
 	rearm:
@@ -598,16 +644,22 @@ void main(void) {
 			TIM6_EGR = TIM_EGR_UG;
 		}
 		throt = 0;
+		rearm = 0;
 		TIM6_CR1 = 0;
 		playmusic(hall ? "G_GC" : "GC", cfg.volume);
 	}
 #endif
 	laststep();
+#if SENS_CNT >= 1
+	int cutoff = 0;
+#endif
 	PID bpid = {.Kp = 50, .Ki = 0, .Kd = 1000}; // Stall protection
-	PID cpid = {.Kp = 400, .Ki = 0, .Kd = 600}; // Overcurrent protection
-	for (int curduty = 0, running = 0, braking = 2, cutoff = 0, boost = 0, choke = 0, n = 0;;) {
+#if SENS_CNT >= 2
+	PID cpid = {.Kp = 80, .Ki = 0, .Kd = 600}; // Overcurrent protection
+#endif
+	for (int curduty = 0, running = 0, braking = 2, boost = 0, choke = 0, n = 0;;) {
 		int ccr, arr = CLK_KHZ / cfg.freq_min;
-		int input = cutoff == 3000 ? 0 : throt;
+		int input = rearm ? 0 : throt;
 		int range = cfg.sine_range * 20;
 		int delta = range ? 10 : 0;
 		int newduty = 0;
@@ -618,22 +670,30 @@ void main(void) {
 				lock = cfg.duty_lock;
 				if (!running) laststep();
 			}
-			if (lock) { // Active drag brake
-				curduty = min(cfg.duty_drag, 100 - cutback); // 60% cutback at 15C above prot_temp
-				running = 0;
-				goto setduty;
-			}
-			if (sync < 6 || erpm < 800) { // Passive drag brake
-				curduty = cfg.duty_drag * 20;
+			if (sync < 6 || erpm < 800 || lock == 2) { // Drag brake
+#ifdef PARK_PIN
+				if (cfg.prot_park && running && park()) { // Parking
+					sine = (1000 << IFTIM_XRES) / cfg.prot_park;
+					ertm = 100000000;
+					erpm = 0;
+					goto skipduty;
+				}
+#endif
+				curduty = lock ? min(brake, 100 - cutback) : brake * 20; // 60% cutback at 15C above prot_temp
 				running = 0;
 				goto setduty;
 			}
 			boost = 0; // Coasting
 			goto calcduty;
 		}
+#ifdef PARK_PIN
+		park1 = 0;
+		park2 = 0;
+		park3 = -1;
+#endif
 		if (input < 0) { // Reverse
 			if ((cfg.throt_mode == 2 && braking != 2) || cfg.throt_mode == 3) { // Proportional brake
-				curduty = scale(input, -2000, 0, cfg.throt_brk * 20, cfg.duty_drag * 20);
+				curduty = scale(input, -2000, 0, cfg.throt_brk * 20, brake * 20);
 				running = 0;
 				braking = 1;
 				goto setduty;
@@ -660,8 +720,7 @@ void main(void) {
 				int a = step - 1;
 				int b = a / 60;
 				int c = b * 60;
-				if (reverse && ++b == 6) b = 0;
-				IFTIM_OCR = sine * (reverse ? a - c + 1 : c - a + 60); // Commutation delay
+				IFTIM_OCR = sine * (reverse ? (void)(++b == 6 && (b = 0)), a - c + 1 : c - a + 60); // Commutation delay
 				TIM_ARR(IFTIM) = (1 << (IFTIM_XRES + 16)) - 1;
 				TIM_EGR(IFTIM) = TIM_EGR_UG;
 				step = b + 1;
@@ -681,8 +740,8 @@ void main(void) {
 		if (brushed && step != reverse + 1) step = 0; // Change brushed direction
 		if ((newduty += boost - choke) < 0) newduty = 0;
 		if (ertm) { // Variable PWM frequency
+			arr = scale(ertm, 1000, 2000, CLK_KHZ / cfg.freq_max, arr); // 30..60 kERPM
 			erpm = 60000000 / ertm;
-			arr = scale(erpm, 30000, 60000, arr, CLK_KHZ / cfg.freq_max);
 		}
 		int maxduty = min(scale(erpm, 0, cfg.duty_ramp * 1000, cfg.duty_spup * 20, 2000), 2000 - cutback * 25); // 75% cutback at 15C above prot_temp
 		if (newduty > maxduty) newduty = maxduty;
@@ -709,7 +768,7 @@ void main(void) {
 				int m1 = TIM_CCMR1_OC1PE | TIM_CCMR1_OC2PE;
 				int m2 = TIM_CCMR2_OC3PE;
 #ifdef PWM_ENABLE
-				int er = TIM_CCER_CC1E | TIM_CCER_CC2E | TIM_CCER_CC3E;
+				int er = TIM_CCER_CC1E | TIM_CCER_CC1NP | TIM_CCER_CC2E | TIM_CCER_CC2NP | TIM_CCER_CC3E | TIM_CCER_CC3NP;
 				if (reverse) {
 					m1 |= TIM_CCMR1_OC1M_FORCE_LOW | TIM_CCMR1_OC2M_PWM1;
 					m2 |= TIM_CCMR2_OC3M_FORCE_LOW;
@@ -733,9 +792,6 @@ void main(void) {
 #endif
 #ifdef INVERTED_HIGH
 				er |= TIM_CCER_CC1P | TIM_CCER_CC2P | TIM_CCER_CC3P;
-#endif
-#ifdef PWM_ENABLE
-				er |= TIM_CCER_CC1NP | TIM_CCER_CC2NP | TIM_CCER_CC3NP;
 #endif
 				TIM1_CCMR1 = m1;
 				TIM1_CCMR2 = m2;
@@ -781,20 +837,29 @@ void main(void) {
 	tick:
 		SCB_SCR = SCB_SCR_SLEEPONEXIT; // Suspend main loop
 		__WFI();
-		if (tick & 15) continue; // 16kHz -> 1kHz
+		if (tick & 0xf) continue; // 16kHz -> 1kHz
 #ifndef ANALOG
+		if (rearm && !running) goto rearm;
+		if (++auxup == 100) { // Restore brake after 100ms timeout
+			brake = cfg.duty_drag;
+			auxup = 0;
+		}
+#if SENS_CNT >= 1
 		if (cutoff < 3000) cutoff = volt < cfg.prot_volt * cells * 10 ? cutoff + 1 : 0;
-		else if (!running) goto rearm; // Low voltage cutoff after 3s
+		else rearm = 1; // Low voltage cutoff after 3s
+#endif
 #endif
 		boost = cfg.prot_stall ? clamp(boost + (calcpid(&bpid, hall > 4000 ? hall : ival >> IFTIM_XRES, 20000000 / cfg.prot_stall - 800) >> 16), 0, 160) : 0; // Up to 8%
+#if SENS_CNT >= 2
 		choke = cfg.prot_curr ? clamp(choke + (calcpid(&cpid, curr, cfg.prot_curr * 100) >> 10), 0, 2000) : 0;
+#endif
 		beep();
 #ifdef LED_STAT
 		int x = 0;
 		if (running) {
-			if ((tickms << (throt < 0) & 0x1ff) < (sine ? 0x180 : 0x100)) x = LED_CNT >= 2 ? 2 : 1;
+			if ((tick << (throt < 0) & 0x1fff) < (sine ? 0x1800 : 0x1000)) x = LED_CNT >= 2 ? 2 : 1;
 		} else if (curduty) {
-			if ((tickms & (lock ? 0x2ff : 0x3ff)) < 0x40) x = LED_CNT >= 3 ? 4 : LED_CNT;
+			if ((tick & (lock ? 0x2fff : 0x3fff)) < 0x400) x = LED_CNT >= 3 ? 4 : LED_CNT;
 		}
 		if (cutback || cutoff || choke) x |= 1;
 		led = x;

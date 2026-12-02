@@ -30,7 +30,7 @@
 #endif
 
 #ifndef ANALOG_CHAN
-#define ANALOG_CHAN 0x2 // ADC_IN2 (PA2)
+#define ANALOG_CHAN 0x2 // ADC_IN2 (A2)
 #endif
 
 #ifdef TEMP_CHAN
@@ -48,7 +48,7 @@
 #define COMP_SHIFT 0
 #endif
 
-static char len, ain;
+static uint8_t len, ain;
 static uint16_t buf[6];
 
 void init(void) {
@@ -151,7 +151,9 @@ void io_serial(void) {
 	nvic_clear_pending_irq(NVIC_TIM15_IRQ);
 	RCC_APB1ENR |= RCC_APB1ENR_USART2EN;
 	GPIOA_AFRL |= 0x100; // A2 (USART2_TX)
+#ifdef IO_RXTX
 	GPIOA_AFRH |= 0x10000000; // A15 (USART2_RX)
+#endif
 }
 
 void io_analog(void) {

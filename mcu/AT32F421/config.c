@@ -27,10 +27,14 @@
 #define SENS_CHAN 0x66
 #elif SENS_MAP == 0xA3BF // A3 (volt), B15 (curr)
 #define SENS_CHAN 0x6e
+#elif SENS_MAP == 0xA6A3 // A6 (volt), A3 (curr)
+#define SENS_CHAN 0xc3
+#elif SENS_MAP == 0xB2A6A3 // B2 (temp), A6 (volt), A3 (curr)
+#define SENS_CHAN 0x28c3
 #endif
 
 #ifndef ANALOG_CHAN
-#define ANALOG_CHAN 0x2 // ADC_IN2 (PA2)
+#define ANALOG_CHAN 0x2 // ADC_IN2 (A2)
 #endif
 
 #ifndef TEMP_CHAN
@@ -41,7 +45,7 @@
 #define ADC1_BASE ADC_BASE
 #define COMP_CSR MMIO32(SYSCFG_COMP_BASE + 0x1c)
 
-static char len, ain;
+static uint8_t len, ain;
 static uint16_t buf[6];
 #ifdef LED_WS2812
 static uint16_t led[5];
@@ -79,10 +83,17 @@ void init(void) {
 	GPIOA_PUPDR |= 0x10; // A2 (pull-up)
 	GPIOA_MODER &= ~0x10; // A2 (TIM15_CH1)
 	nvic_set_priority(NVIC_TIM15_IRQ, 0x40);
+#ifdef IO_AUX
+	RCC_APB2ENR |= RCC_APB2ENR_TIM16EN;
+	GPIOB_AFRH |= 0x2; // B8 (TIM16_CH1)
+	GPIOB_PUPDR |= 0x10000; // B8 (pull-up)
+	GPIOB_MODER &= ~0x10000; // B8 (TIM16_CH1)
+	nvic_set_priority(NVIC_TIM16_IRQ, 0x40);
+#endif
 #endif
 	nvic_set_priority(NVIC_USART1_IRQ, 0x80);
 	nvic_set_priority(NVIC_USART2_IRQ, 0x40);
-	nvic_set_priority(NVIC_DMA1_CHANNEL1_IRQ, 0x80); // ADC
+	nvic_set_priority(NVIC_DMA1_CHANNEL1_IRQ, 0x80); // ADC, WS2812
 	nvic_set_priority(NVIC_DMA1_CHANNEL2_3_DMA2_CHANNEL1_2_IRQ, 0x80); // USART1_TX
 	nvic_set_priority(NVIC_DMA1_CHANNEL4_7_DMA2_CHANNEL3_5_IRQ, 0x40); // TIM15 or USART2_RX
 
@@ -90,6 +101,7 @@ void init(void) {
 	nvic_enable_irq(NVIC_TIM1_CC_IRQ);
 	nvic_enable_irq(NVIC_TIM3_IRQ);
 	nvic_enable_irq(NVIC_TIM15_IRQ);
+	nvic_enable_irq(NVIC_TIM16_IRQ);
 	nvic_enable_irq(NVIC_USART1_IRQ);
 	nvic_enable_irq(NVIC_USART2_IRQ);
 	nvic_enable_irq(NVIC_DMA1_CHANNEL1_IRQ);
@@ -135,7 +147,7 @@ void initled(void) {
 }
 
 void ledctl(int x) {
-	static int y = -1;
+	static int8_t y = -1;
 	if (DMA1_CCR(1) & DMA_CCR_EN) { // DMA channel is shared with ADC
 		y = x;
 		return;
@@ -192,7 +204,9 @@ void io_serial(void) {
 	nvic_clear_pending_irq(NVIC_TIM15_IRQ);
 	RCC_APB1ENR |= RCC_APB1ENR_USART2EN;
 	GPIOA_AFRL |= 0x100; // A2 (USART2_TX)
+#ifdef IO_RXTX
 	GPIOA_AFRH |= 0x10000000; // A15 (USART2_RX)
+#endif
 }
 
 void io_analog(void) {

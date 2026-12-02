@@ -24,14 +24,28 @@
 #define HALL2_PORT B
 #define HALL2_PIN2 3
 #define HALL2_PIN3 5
+#elif HALL_MAP == 0xB357
+#define HALL_PORT B
+#define HALL_PIN1 3
+#define HALL_PIN2 5
+#define HALL_PIN3 7
 #elif HALL_MAP == 0xB358
 #define HALL_PORT B
 #define HALL_PIN1 3
 #define HALL_PIN2 5
 #define HALL_PIN3 8
+#elif HALL_MAP == 0xB450
+#define HALL_PORT B
+#define HALL_PIN1 4
+#define HALL_PIN2 5
+#define HALL_PIN3 0
 #endif
 
 #ifndef BEC_MAP
+#elif BEC_MAP == 0xA45
+#define BEC_PORT A
+#define BEC_PIN1 4
+#define BEC_PIN2 5
 #elif BEC_MAP == 0xB35
 #define BEC_PORT B
 #define BEC_PIN1 3
@@ -42,7 +56,8 @@
 #define BEC_PIN2 15
 #endif
 
-#if LED_MAP == 0xAF
+#ifndef LED_MAP
+#elif LED_MAP == 0xAF
 #define LED1_PORT A
 #define LED1_PIN 15
 #elif LED_MAP == 0xB8
@@ -109,18 +124,18 @@
 static char busy;
 
 void initgpio(void) {
-#ifdef HALL_MAP
+#if defined HALL_MAP && !defined USE_XOR
 #ifdef HALL1_PORT
-#ifdef HALL1_PIN2
-	GPIO(HALL1_PORT, PUPDR) |= 1 << HALL1_PIN1 * 2 | 1 << HALL1_PIN2 * 2;
-	GPIO(HALL2_PORT, PUPDR) |= 1 << HALL2_PIN3 * 2;
-	GPIO(HALL1_PORT, MODER) &= ~(3 << HALL1_PIN1 * 2 | 3 << HALL1_PIN2 * 2);
-	GPIO(HALL2_PORT, MODER) &= ~(3 << HALL2_PIN3 * 2);
-#else
+#ifdef HALL2_PIN2
 	GPIO(HALL1_PORT, PUPDR) |= 1 << HALL1_PIN1 * 2;
 	GPIO(HALL2_PORT, PUPDR) |= 1 << HALL2_PIN2 * 2 | 1 << HALL2_PIN3 * 2;
 	GPIO(HALL1_PORT, MODER) &= ~(3 << HALL1_PIN1 * 2);
 	GPIO(HALL2_PORT, MODER) &= ~(3 << HALL2_PIN2 * 2 | 3 << HALL2_PIN3 * 2);
+#else
+	GPIO(HALL1_PORT, PUPDR) |= 1 << HALL1_PIN1 * 2 | 1 << HALL1_PIN2 * 2;
+	GPIO(HALL2_PORT, PUPDR) |= 1 << HALL2_PIN3 * 2;
+	GPIO(HALL1_PORT, MODER) &= ~(3 << HALL1_PIN1 * 2 | 3 << HALL1_PIN2 * 2);
+	GPIO(HALL2_PORT, MODER) &= ~(3 << HALL2_PIN3 * 2);
 #endif
 #else
 	GPIO(HALL_PORT, PUPDR) |= 1 << HALL_PIN1 * 2 | 1 << HALL_PIN2 * 2 | 1 << HALL_PIN3 * 2;
@@ -128,21 +143,43 @@ void initgpio(void) {
 #endif
 #endif
 #ifdef BEC_MAP
-	int x = cfg.bec;
+	int x = cfg.bec - BEC_MIN;
 #if BEC_MAP == 0xADE // SWD pins
 	if (!(GPIOA_IDR & 0x6000)) { // External pull-down
-		GPIOA_ODR |= x << 13;
+		GPIOA_ODR |= (x & 3) << 13;
 		GPIOA_OSPEEDR &= ~0x3c000000; // A13,A14 (low speed)
 		GPIOA_PUPDR &= ~0x3c000000; // A13,A14 (no pull-up/pull-down)
 		GPIOA_MODER ^= 0x3c000000; // A13,A14 (output)
 	}
 #else
-	GPIO(BEC_PORT, ODR) |= (x & 1) << BEC_PIN1 | (x & 2) << (BEC_PIN2 - 1);
-	GPIO(BEC_PORT, MODER) &= ~(2 << BEC_PIN1 * 2 | 2 << BEC_PIN2 * 2);
+	int y = GPIO(BEC_PORT, ODR) | (x & 1) << BEC_PIN1;
+	int z = GPIO(BEC_PORT, MODER) & ~(2 << BEC_PIN1 * 2);
+#ifdef BEC_PIN2
+#if BEC_PIN2 >= 1
+	y |= (x & 2) << (BEC_PIN2 - 1);
+#else
+	y |= (x & 2) >> (1 - BEC_PIN2);
+#endif
+	z &= ~(2 << BEC_PIN2 * 2);
+#ifdef BEC_PIN3
+#if BEC_PIN3 >= 2
+	y |= (x & 4) << (BEC_PIN3 - 2);
+#else
+	y |= (x & 4) >> (2 - BEC_PIN3);
+#endif
+	z &= ~(2 << BEC_PIN3 * 2);
 #endif
 #endif
-#ifdef RPM_PIN
-	GPIO(RPM_PORT, MODER) = (GPIO(RPM_PORT, MODER) & ~(3 << RPM_PIN * 2)) | 1 << RPM_PIN * 2;
+	GPIO(BEC_PORT, ODR) = y;
+	GPIO(BEC_PORT, MODER) = z;
+#endif
+#endif
+#ifdef ERPM_PIN
+	GPIO(ERPM_PORT, MODER) = (GPIO(ERPM_PORT, MODER) & ~(3 << ERPM_PIN * 2)) | 1 << ERPM_PIN * 2;
+#endif
+#ifdef PARK_PIN
+	GPIO(PARK_PORT, PUPDR) |= 1 << PARK_PIN * 2;
+	GPIO(PARK_PORT, MODER) &= ~(3 << PARK_PIN * 2);
 #endif
 }
 
@@ -191,14 +228,50 @@ int hallcode(void) {
 #ifdef HALL1_PORT
 	int x1 = GPIO(HALL1_PORT, IDR);
 	int x2 = GPIO(HALL2_PORT, IDR);
-#ifdef HALL1_PIN2
+#ifdef HALL2_PIN2
+#if HALL2_PIN3 >= 2
+#if HALL2_PIN2 >= 1
+	return (x1 & (1 << HALL1_PIN1)) >> HALL1_PIN1 | (x2 & (1 << HALL2_PIN2)) >> (HALL2_PIN2 - 1) | (x2 & (1 << HALL2_PIN3)) >> (HALL2_PIN3 - 2);
+#else
+	return (x1 & (1 << HALL1_PIN1)) >> HALL1_PIN1 | (x2 & (1 << HALL2_PIN2)) << (1 - HALL2_PIN2) | (x2 & (1 << HALL2_PIN3)) >> (HALL2_PIN3 - 2);
+#endif
+#else
+#if HALL2_PIN2 >= 1
+	return (x1 & (1 << HALL1_PIN1)) >> HALL1_PIN1 | (x2 & (1 << HALL2_PIN2)) >> (HALL2_PIN2 - 1) | (x2 & (1 << HALL2_PIN3)) << (2 - HALL2_PIN3);
+#else
+	return (x1 & (1 << HALL1_PIN1)) >> HALL1_PIN1 | (x2 & (1 << HALL2_PIN2)) << (1 - HALL2_PIN2) | (x2 & (1 << HALL2_PIN3)) << (2 - HALL2_PIN3);
+#endif
+#endif
+#else
+#if HALL2_PIN3 >= 2
+#if HALL1_PIN2 >= 1
 	return (x1 & (1 << HALL1_PIN1)) >> HALL1_PIN1 | (x1 & (1 << HALL1_PIN2)) >> (HALL1_PIN2 - 1) | (x2 & (1 << HALL2_PIN3)) >> (HALL2_PIN3 - 2);
 #else
-	return (x1 & (1 << HALL1_PIN1)) >> HALL1_PIN1 | (x2 & (1 << HALL2_PIN2)) >> (HALL2_PIN2 - 1) | (x2 & (1 << HALL2_PIN3)) >> (HALL2_PIN3 - 2);
+	return (x1 & (1 << HALL1_PIN1)) >> HALL1_PIN1 | (x1 & (1 << HALL1_PIN2)) << (1 - HALL1_PIN2) | (x2 & (1 << HALL2_PIN3)) >> (HALL2_PIN3 - 2);
+#endif
+#else
+#if HALL1_PIN2 >= 1
+	return (x1 & (1 << HALL1_PIN1)) >> HALL1_PIN1 | (x1 & (1 << HALL1_PIN2)) >> (HALL1_PIN2 - 1) | (x2 & (1 << HALL2_PIN3)) << (2 - HALL2_PIN3);
+#else
+	return (x1 & (1 << HALL1_PIN1)) >> HALL1_PIN1 | (x1 & (1 << HALL1_PIN2)) << (1 - HALL1_PIN2) | (x2 & (1 << HALL2_PIN3)) << (2 - HALL2_PIN3);
+#endif
+#endif
 #endif
 #else
 	int x = GPIO(HALL_PORT, IDR);
+#if HALL_PIN3 >= 2
+#if HALL_PIN2 >= 1
 	return (x & (1 << HALL_PIN1)) >> HALL_PIN1 | (x & (1 << HALL_PIN2)) >> (HALL_PIN2 - 1) | (x & (1 << HALL_PIN3)) >> (HALL_PIN3 - 2);
+#else
+	return (x & (1 << HALL_PIN1)) >> HALL_PIN1 | (x & (1 << HALL_PIN2)) << (1 - HALL_PIN2) | (x & (1 << HALL_PIN3)) >> (HALL_PIN3 - 2);
+#endif
+#else
+#if HALL_PIN2 >= 1
+	return (x & (1 << HALL_PIN1)) >> HALL_PIN1 | (x & (1 << HALL_PIN2)) >> (HALL_PIN2 - 1) | (x & (1 << HALL_PIN3)) << (2 - HALL_PIN3);
+#else
+	return (x & (1 << HALL_PIN1)) >> HALL_PIN1 | (x & (1 << HALL_PIN2)) << (1 - HALL_PIN2) | (x & (1 << HALL_PIN3)) << (2 - HALL_PIN3);
+#endif
+#endif
 #endif
 }
 #endif
@@ -242,7 +315,7 @@ void hsictl(int x) {
 	RCC_CR = (cr & ~0xf8) | clamp(tv + x, 0, 0x1f) << 3;
 }
 
-char crc8(const char *buf, int len) {
+uint8_t crc8(const char *buf, int len) {
 	static const char tbl[] = {
 		0x00, 0x07, 0x0e, 0x09, 0x1c, 0x1b, 0x12, 0x15, 0x38, 0x3f, 0x36, 0x31, 0x24, 0x23, 0x2a, 0x2d,
 		0x70, 0x77, 0x7e, 0x79, 0x6c, 0x6b, 0x62, 0x65, 0x48, 0x4f, 0x46, 0x41, 0x54, 0x53, 0x5a, 0x5d,
@@ -261,12 +334,12 @@ char crc8(const char *buf, int len) {
 		0xae, 0xa9, 0xa0, 0xa7, 0xb2, 0xb5, 0xbc, 0xbb, 0x96, 0x91, 0x98, 0x9f, 0x8a, 0x8d, 0x84, 0x83,
 		0xde, 0xd9, 0xd0, 0xd7, 0xc2, 0xc5, 0xcc, 0xcb, 0xe6, 0xe1, 0xe8, 0xef, 0xfa, 0xfd, 0xf4, 0xf3,
 	};
-	char crc = 0;
+	uint8_t crc = 0;
 	while (len--) crc = tbl[crc ^ *buf++];
 	return crc;
 }
 
-char crc8dvbs2(const char *buf, int len) {
+uint8_t crc8dvbs2(const char *buf, int len) {
 	static const char tbl[] = {
 		0x00, 0xd5, 0x7f, 0xaa, 0xfe, 0x2b, 0x81, 0x54, 0x29, 0xfc, 0x56, 0x83, 0xd7, 0x02, 0xa8, 0x7d,
 		0x52, 0x87, 0x2d, 0xf8, 0xac, 0x79, 0xd3, 0x06, 0x7b, 0xae, 0x04, 0xd1, 0x85, 0x50, 0xfa, 0x2f,
@@ -285,8 +358,29 @@ char crc8dvbs2(const char *buf, int len) {
 		0xd6, 0x03, 0xa9, 0x7c, 0x28, 0xfd, 0x57, 0x82, 0xff, 0x2a, 0x80, 0x55, 0x01, 0xd4, 0x7e, 0xab,
 		0x84, 0x51, 0xfb, 0x2e, 0x7a, 0xaf, 0x05, 0xd0, 0xad, 0x78, 0xd2, 0x07, 0x53, 0x86, 0x2c, 0xf9,
 	};
-	char crc = 0;
+	uint8_t crc = 0;
 	while (len--) crc = tbl[crc ^ *buf++];
+	return crc;
+}
+
+uint16_t crc16ccitt(const char *buf, int len) {
+	uint16_t crc = 0;
+	while (len--) {
+		uint8_t val = crc ^ *buf++;
+		val ^= val << 4;
+		crc = crc >> 8 ^ val << 8 ^ val << 3 ^ val >> 4;
+	}
+	return crc;
+}
+
+uint16_t crc16xmodem(const char *buf, int len) {
+	uint16_t crc = 0;
+	while (len--) {
+		uint8_t val = crc >> 8 ^ *buf++;
+		val ^= val >> 4;
+		crc = crc << 8 ^ val << 12 ^ val << 5 ^ val;
+
+	}
 	return crc;
 }
 
@@ -336,7 +430,7 @@ void checkcfg(void) {
 	cfg.revdir = !!cfg.revdir;
 	cfg.brushed = !!cfg.brushed;
 	cfg.timing = clamp(cfg.timing, 1, 31);
-	cfg.sine_range = cfg.sine_range && cfg.damp && !cfg.brushed ? clamp(cfg.sine_range, 5, 25) : 0;
+	cfg.sine_range = cfg.sine_range && !cfg.brushed ? clamp(cfg.sine_range, 5, 25) : 0;
 	cfg.sine_power = clamp(cfg.sine_power, 1, 15);
 	cfg.freq_min = clamp(cfg.freq_min, 16, 48);
 	cfg.freq_max = clamp(cfg.freq_max, cfg.freq_min, 96);
@@ -346,11 +440,12 @@ void checkcfg(void) {
 	cfg.duty_ramp = clamp(cfg.duty_ramp, 0, 100);
 	cfg.duty_rate = clamp(cfg.duty_rate, 1, 100);
 	cfg.duty_drag = clamp(cfg.duty_drag, 0, 100);
-	cfg.duty_lock = cfg.duty_lock && cfg.damp && !cfg.brushed;
+	cfg.duty_lock = clamp(cfg.duty_lock, 0, cfg.brushed ? 0 : 2);
 	cfg.throt_mode = clamp(cfg.throt_mode, 0, IO_ANALOG ? 0 : cfg.duty_lock ? 1 : 3);
 	cfg.throt_rev = clamp(cfg.throt_rev, 0, 3);
 	cfg.throt_brk = clamp(cfg.throt_brk, cfg.duty_drag, 100);
 	cfg.throt_set = clamp(cfg.throt_set, 0, cfg.arm ? 0 : 100);
+	cfg.throt_ztc = !!cfg.throt_ztc;
 	cfg.throt_cal = !!cfg.throt_cal;
 	cfg.throt_min = clamp(cfg.throt_min, 900, 1900);
 	cfg.throt_max = clamp(cfg.throt_max, cfg.throt_min + 200, 2100);
@@ -358,22 +453,48 @@ void checkcfg(void) {
 	cfg.analog_min = clamp(cfg.analog_min, 0, 3200);
 	cfg.analog_max = clamp(cfg.analog_max, cfg.analog_min + 200, 3400);
 #ifdef IO_PA2
-	cfg.input_mode = clamp(cfg.input_mode, 0, 5);
-	cfg.input_chid = cfg.input_mode >= 3 ? clamp(cfg.input_chid, 1, cfg.input_mode == 3 ? 14 : 16) : 0;
+	cfg.input_mode = clamp(cfg.input_mode, 0, 7);
+#ifdef DISABLE_EXBUS
+	if (cfg.input_mode == 6) cfg.input_mode = 0;
+#endif
+#ifdef DISABLE_HOTT
+	if (cfg.input_mode == 7) cfg.input_mode = 0;
+#endif
+	cfg.input_ch1 = clamp(cfg.input_ch1, 1, cfg.input_mode < 3 ? 0 : 32);
+	cfg.input_ch2 = clamp(cfg.input_ch2, 0, cfg.input_mode < 3 ? 0 : 32);
 #else
 #if defined IO_PA6 || defined ANALOG_CHAN
 	cfg.input_mode = clamp(cfg.input_mode, 0, 1);
 #else
 	cfg.input_mode = 0;
 #endif
-	cfg.input_chid = 0;
+	cfg.input_ch1 = 0;
+	cfg.input_ch2 = 0;
 #endif
-	cfg.telem_mode = clamp(cfg.telem_mode, 0, 4);
+	cfg.telem_mode = clamp(cfg.telem_mode, 0, 6);
+#ifdef DISABLE_MSB
+	if (cfg.telem_mode == 5) cfg.telem_mode = 0;
+#endif
+#ifdef DISABLE_HOTT
+	if (cfg.telem_mode == 6) cfg.telem_mode = 0;
+#endif
 	cfg.telem_phid =
-		cfg.telem_mode == 2 ? clamp(cfg.telem_phid, 1, 2):
+		cfg.telem_mode == 2 ||
+		cfg.telem_mode == 5 ? clamp(cfg.telem_phid, 1, 2):
 		cfg.telem_mode == 3 ? clamp(cfg.telem_phid, 1, 28):
+		cfg.telem_mode == 4 ? clamp(cfg.telem_phid, 1, 8):
 		cfg.input_mode == 4 ? clamp(cfg.telem_phid, 0, 4) : 0;
 	cfg.telem_poles = clamp(cfg.telem_poles & ~1, 2, 100);
+#if SENS_CNT >= 1
+	cfg.telem_volt = clamp(cfg.telem_volt, -80, 160);
+#else
+	cfg.telem_volt = 0;
+#endif
+#if SENS_CNT >= 2
+	cfg.telem_curr = clamp(cfg.telem_curr, -100, 200);
+#else
+	cfg.telem_curr = 0;
+#endif
 	cfg.prot_stall = cfg.prot_stall && !cfg.brushed ? clamp(cfg.prot_stall, 1500, 3500) : 0;
 	cfg.prot_temp = cfg.prot_temp ? clamp(cfg.prot_temp, 60, 140) : 0;
 #if SENS_CNT >= 3
@@ -381,30 +502,31 @@ void checkcfg(void) {
 #else
 	cfg.prot_sens = 0;
 #endif
-#if SENS_CNT >= 1 && VOLT_MUL > 0
+#if SENS_CNT >= 1 && !defined ANALOG
 	cfg.prot_volt = cfg.prot_volt ? clamp(cfg.prot_volt, 28, 38) : 0;
 	cfg.prot_cells = clamp(cfg.prot_cells, 0, 24);
 #else
 	cfg.prot_volt = 0;
 	cfg.prot_cells = 0;
 #endif
-#if SENS_CNT >= 2 && CURR_MUL > 0
-	cfg.prot_curr = clamp(cfg.prot_curr, 0, 500);
+#if SENS_CNT >= 2
+	cfg.prot_curr = clamp(cfg.prot_curr, 0, 999);
 #else
 	cfg.prot_curr = 0;
+#endif
+#ifdef PARK_PIN
+	cfg.prot_park = clamp(cfg.prot_park, 0, 4);
+#else
+	cfg.prot_park = 0;
 #endif
 	cfg.volume = clamp(cfg.volume, 0, 100);
 	cfg.beacon = clamp(cfg.beacon, 0, 100);
 #ifdef BEC_MAP
-	cfg.bec = clamp(cfg.bec, 0, 3);
+	cfg.bec = clamp(cfg.bec, BEC_MIN, BEC_MAX);
 #else
 	cfg.bec = 0;
 #endif
-#if LED_CNT > 0
 	cfg.led &= (1 << LED_CNT) - 1;
-#else
-	cfg.led = 0;
-#endif
 }
 
 int savecfg(void) {
@@ -449,9 +571,12 @@ int savecfg(void) {
 }
 
 int resetcfg(void) {
+	if (ertm || busy) return 0;
 	__disable_irq();
 	memcpy(&cfg, &cfgdata, sizeof cfgdata);
 	__enable_irq();
+	checkcfg();
+	rearm = 1; // Ensure safe throttle mode change
 	return savecfg();
 }
 
@@ -459,16 +584,14 @@ void resetcom(void) {
 #ifdef PWM_ENABLE
 	TIM1_CCMR1 = TIM_CCMR1_OC1M_FORCE_HIGH | TIM_CCMR1_OC2M_FORCE_HIGH;
 	TIM1_CCMR2 = TIM_CCMR2_OC3M_FORCE_HIGH;
+	int er = TIM_CCER_CC1NE | TIM_CCER_CC1NP | TIM_CCER_CC2NE | TIM_CCER_CC2NP | TIM_CCER_CC3NE | TIM_CCER_CC3NP;
 #else
 	TIM1_CCMR1 = TIM_CCMR1_OC1M_FORCE_LOW | TIM_CCMR1_OC2M_FORCE_LOW;
 	TIM1_CCMR2 = TIM_CCMR2_OC3M_FORCE_LOW;
-#endif
 	int er = TIM_CCER_CC1NE | TIM_CCER_CC2NE | TIM_CCER_CC3NE;
+#endif
 #ifdef INVERTED_HIGH
 	er |= TIM_CCER_CC1P | TIM_CCER_CC2P | TIM_CCER_CC3P;
-#endif
-#ifdef PWM_ENABLE
-	er |= TIM_CCER_CC1NP | TIM_CCER_CC2NP | TIM_CCER_CC3NP;
 #endif
 	TIM1_CCER = er;
 	TIM1_EGR = TIM_EGR_UG | TIM_EGR_COMG;
@@ -488,10 +611,10 @@ int playmusic(const char *str, int vol) {
 	static const uint16_t arr[] = {15287, 14429, 13619, 12856, 12133, 11452, 10810, 10203, 9630, 9090, 8579, 8097, 7643};
 	char *end;
 	int tmp = strtol(str, &end, 10); // Tempo
-	if (str == end) tmp = 125; // 120 BPM by default
+	if (str == end) tmp = 2000; // 120 BPM by default
 	else {
 		if (tmp < 10 || tmp > 999) return 0; // Sanity check
-		tmp = 15000 / tmp;
+		tmp = 240000 / tmp;
 		str = end;
 	}
 	if (!vol || ertm || busy) return 0;
@@ -500,7 +623,7 @@ int playmusic(const char *str, int vol) {
 #ifdef PWM_ENABLE
 	TIM1_CCMR1 = TIM_CCMR1_OC1PE | TIM_CCMR1_OC1M_PWM1 | TIM_CCMR1_OC2M_FORCE_LOW;
 	TIM1_CCMR2 = TIM_CCMR2_OC3PE | TIM_CCMR2_OC3M_PWM1;
-	int er = TIM_CCER_CC1E | TIM_CCER_CC2NE | TIM_CCER_CC3E;
+	int er = TIM_CCER_CC1E | TIM_CCER_CC1NP | TIM_CCER_CC2NE | TIM_CCER_CC2NP | TIM_CCER_CC3E | TIM_CCER_CC3NP;
 #else
 	TIM1_CCMR1 = TIM_CCMR1_OC1PE | TIM_CCMR1_OC1M_PWM1 | TIM_CCMR1_OC2M_FORCE_HIGH;
 	TIM1_CCMR2 = TIM_CCMR2_OC3PE | TIM_CCMR2_OC3M_PWM1;
@@ -508,9 +631,6 @@ int playmusic(const char *str, int vol) {
 #endif
 #ifdef INVERTED_HIGH
 	er |= TIM_CCER_CC1P | TIM_CCER_CC2P | TIM_CCER_CC3P;
-#endif
-#ifdef PWM_ENABLE
-	er |= TIM_CCER_CC1NP | TIM_CCER_CC2NP | TIM_CCER_CC3NP;
 #endif
 	TIM1_CCER = er;
 	TIM1_PSC = CLK_MHZ / 8 - 1; // 125ns resolution
@@ -557,7 +677,7 @@ void playsound(const char *buf, int vol) { // AU file format, 8-bit linear PCM, 
 #ifdef PWM_ENABLE
 	TIM1_CCMR1 = TIM_CCMR1_OC1PE | TIM_CCMR1_OC1M_PWM1 | TIM_CCMR1_OC2M_FORCE_LOW;
 	TIM1_CCMR2 = TIM_CCMR2_OC3PE | TIM_CCMR2_OC3M_PWM1;
-	int er = TIM_CCER_CC1E | TIM_CCER_CC2NE | TIM_CCER_CC3E;
+	int er = TIM_CCER_CC1E | TIM_CCER_CC1NP | TIM_CCER_CC2NE | TIM_CCER_CC2NP | TIM_CCER_CC3E | TIM_CCER_CC3NP;
 #else
 	TIM1_CCMR1 = TIM_CCMR1_OC1PE | TIM_CCMR1_OC1M_PWM1 | TIM_CCMR1_OC2M_FORCE_HIGH;
 	TIM1_CCMR2 = TIM_CCMR2_OC3PE | TIM_CCMR2_OC3M_PWM1;
@@ -565,9 +685,6 @@ void playsound(const char *buf, int vol) { // AU file format, 8-bit linear PCM, 
 #endif
 #ifdef INVERTED_HIGH
 	er |= TIM_CCER_CC1P | TIM_CCER_CC2P | TIM_CCER_CC3P;
-#endif
-#ifdef PWM_ENABLE
-	er |= TIM_CCER_CC1NP | TIM_CCER_CC2NP | TIM_CCER_CC3NP;
 #endif
 	TIM1_CCER = er;
 	TIM1_CCR1 = 0;

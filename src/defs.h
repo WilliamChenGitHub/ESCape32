@@ -66,7 +66,6 @@
 #endif
 
 #ifndef LED_MAP
-#define LED_MAP 0
 #ifdef LED_WS2812
 #define LED_CNT 3
 #else
@@ -83,19 +82,22 @@
 #endif
 
 #ifndef TEMP_SENS
-#define TEMP_SENS(x) 0
-#endif
-#ifndef VOLT_MUL
-#define VOLT_MUL 0 // %
-#endif
-#ifndef CURR_MUL
-#define CURR_MUL 0 // mA/mV
+#define TEMP_SENS NTC10K3455UP2K
 #endif
 #ifndef SERIAL_BR
 #define SERIAL_BR 460800
 #endif
-#ifndef RPM_PORT
-#define RPM_PORT B
+#ifndef ERPM_PORT
+#define ERPM_PORT B
+#endif
+#ifndef PARK_PORT
+#define PARK_PORT B
+#endif
+#ifndef BEC_MIN
+#define BEC_MIN 0
+#endif
+#ifndef BEC_MAX
+#define BEC_MAX (BEC_MIN + 3)
 #endif
 
 // Default settings
@@ -151,6 +153,9 @@
 #ifndef THROT_MODE
 #define THROT_MODE 0
 #endif
+#ifndef THROT_ZTC
+#define THROT_ZTC 0
+#endif
 #ifndef THROT_REV
 #define THROT_REV 0
 #endif
@@ -185,8 +190,11 @@
 #ifndef INPUT_MODE
 #define INPUT_MODE 0
 #endif
-#ifndef INPUT_CHID
-#define INPUT_CHID 0
+#ifndef INPUT_CH1
+#define INPUT_CH1 0
+#endif
+#ifndef INPUT_CH2
+#define INPUT_CH2 0
 #endif
 #ifndef TELEM_MODE
 #define TELEM_MODE 0
@@ -196,6 +204,12 @@
 #endif
 #ifndef TELEM_POLES
 #define TELEM_POLES 14
+#endif
+#ifndef TELEM_VOLT
+#define TELEM_VOLT 0
+#endif
+#ifndef TELEM_CURR
+#define TELEM_CURR 0
 #endif
 #ifndef PROT_STALL
 #define PROT_STALL 0
@@ -214,6 +228,9 @@
 #endif
 #ifndef PROT_CURR
 #define PROT_CURR 0
+#endif
+#ifndef PROT_PARK
+#define PROT_PARK 0
 #endif
 #ifndef MUSIC
 #define MUSIC "dfa#"

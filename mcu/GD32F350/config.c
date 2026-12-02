@@ -21,12 +21,16 @@
 
 #if SENS_MAP == 0xA3 // A3 (volt)
 #define SENS_CHAN 0x3
+#elif SENS_MAP == 0xA6 // A6 (volt)
+#define SENS_CHAN 0x6
 #elif SENS_MAP == 0xA6A0 // A6 (volt), A0 (curr)
 #define SENS_CHAN 0xc0
+#elif SENS_MAP == 0xA6A3 // A6 (volt), A3 (curr)
+#define SENS_CHAN 0xc3
 #endif
 
 #ifndef ANALOG_CHAN
-#define ANALOG_CHAN 0x2 // ADC_IN2 (PA2)
+#define ANALOG_CHAN 0x2 // ADC_IN2 (A2)
 #endif
 
 #ifndef TEMP_CHAN
@@ -42,7 +46,7 @@
 #define COMP_SHIFT 0
 #endif
 
-static char len, ain;
+static uint8_t len, ain;
 static uint16_t buf[6];
 
 void init(void) {
@@ -161,7 +165,9 @@ void io_serial(void) {
 	nvic_clear_pending_irq(NVIC_TIM15_IRQ);
 	RCC_APB1ENR |= RCC_APB1ENR_USART2EN;
 	GPIOA_AFRL |= 0x100; // A2 (USART2_TX)
+#ifdef IO_RXTX
 	GPIOA_AFRH |= 0x10000000; // A15 (USART2_RX)
+#endif
 }
 
 void io_analog(void) {

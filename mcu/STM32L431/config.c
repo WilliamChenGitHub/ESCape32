@@ -26,7 +26,7 @@
 #endif
 
 #ifndef ANALOG_CHAN
-#define ANALOG_CHAN 0x7 // ADC_IN7 (PA2)
+#define ANALOG_CHAN 0x7 // ADC_IN7 (A2)
 #endif
 
 #ifdef TEMP_CHAN
@@ -45,7 +45,7 @@
 #endif
 #define TIM2_OR1 MMIO32(TIM2_BASE + 0x50)
 
-static char len, ain;
+static uint8_t len, ain;
 static uint16_t buf[6];
 
 void init(void) {
@@ -128,16 +128,16 @@ void init(void) {
 	ADC_CFGR1(ADC1) = ADC_CFGR1_DMAEN | ADC_CFGR1_EXTSEL_VAL(9) | ADC_CFGR1_EXTEN_RISING_EDGE; // EXTSEL=TIM1_TRGO
 	ADC_SMPR1(ADC1) = -1; // Sampling time ~16us @ HCLK/2=40Mhz
 	ADC_SMPR2(ADC1) = -1;
-	uint64_t val = SENS_CHAN;
+	uint64_t seq = SENS_CHAN;
 	len = SENS_CNT;
 	if (IO_ANALOG) {
-		val |= ANALOG_CHAN << (len++ * 6);
+		seq |= ANALOG_CHAN << (len++ * 6);
 		ain = 1;
 	}
-	val |= TEMP_CHAN << (len * 6); // ADC_IN0 (vref)
+	seq |= TEMP_CHAN << (len * 6); // ADC_IN0 (vref)
 	len += 2;
-	ADC_SQR1(ADC1) = val << 6 | (len - 1);
-	ADC_SQR2(ADC1) = val >> 24;
+	ADC_SQR1(ADC1) = seq << 6 | (len - 1);
+	ADC_SQR2(ADC1) = seq >> 24;
 	DMA1_CPAR(1) = (uint32_t)&ADC_DR(ADC1);
 	DMA1_CMAR(1) = (uint32_t)buf;
 }
@@ -183,7 +183,9 @@ void io_serial(void) {
 	nvic_clear_pending_irq(NVIC_TIM1_BRK_TIM15_IRQ);
 	RCC_APB1ENR1 |= RCC_APB1ENR1_USART2EN;
 	GPIOA_AFRL = (GPIOA_AFRL & ~0xf00) | 0x700; // A2 (USART2_TX)
+#ifdef IO_RXTX
 	GPIOA_AFRH |= 0x30000000; // A15 (USART2_RX)
+#endif
 }
 
 void io_analog(void) {

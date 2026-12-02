@@ -37,9 +37,9 @@
 
 #ifndef ANALOG_CHAN
 #ifdef IO_PA6
-#define ANALOG_CHAN 0x6 // ADC_IN6 (PA6)
+#define ANALOG_CHAN 0x6 // ADC_IN6 (A6)
 #else
-#define ANALOG_CHAN 0x2 // ADC_IN2 (PA2)
+#define ANALOG_CHAN 0x2 // ADC_IN2 (A2)
 #endif
 #endif
 
@@ -54,7 +54,7 @@
 #define COMP1_CSR MMIO32(COMP_BASE + 0x0)
 #define COMP2_CSR MMIO32(COMP_BASE + 0x4)
 
-static char len, ain;
+static uint8_t len, ain;
 static uint16_t buf[6];
 #ifdef LED_WS2812
 static uint16_t led[5];
@@ -71,7 +71,10 @@ void init(void) {
 	RCC_AHBENR = RCC_AHBENR_DMAEN | RCC_AHBENR_FLASHEN;
 	RCC_APBENR1 = RCC_APBENR1_TIM2EN | RCC_APBENR1_TIM6EN | RCC_APBENR1_WWDGEN;
 	RCC_APBENR2 = RCC_APBENR2_SYSCFGEN | RCC_APBENR2_TIM1EN | RCC_APBENR2_USART1EN | RCC_APBENR2_ADCEN;
-	SYSCFG_CFGR1 = SYSCFG_CFGR1_PA11_RMP | SYSCFG_CFGR1_PA12_RMP; // A11->A9, A12->A10
+	SYSCFG_CFGR1 = SYSCFG_CFGR1_UCPD1_STROBE; // Disable internal pull-downs on A8/B15
+#ifndef USE_32PIN
+	SYSCFG_CFGR1 |= SYSCFG_CFGR1_PA11_RMP | SYSCFG_CFGR1_PA12_RMP; // Remap A11->A9,A12->A10
+#endif
 	SCB_VTOR = (uint32_t)_rom; // Set vector table address
 
 #ifdef USE_HSE
@@ -139,17 +142,39 @@ skip:
 #endif
 	nvic_set_priority(NVIC_TIM34_IRQ, 0x40);
 #endif
+#ifndef IO_AUX
+#elif IO_AUX == 0xB8
+	RCC_APBENR2 |= RCC_APBENR2_TIM16EN;
+	GPIOB_AFRH |= 0x2; // B8 (TIM16_CH1)
+	GPIOB_PUPDR |= 0x10000; // B8 (pull-up)
+	GPIOB_MODER &= ~0x10000; // B8 (TIM16_CH1)
+	nvic_set_priority(NVIC_TIM16_FDCAN_IT0_IRQ, 0x40);
+#elif IO_AUX == 0xB9
+	RCC_APBENR2 |= RCC_APBENR2_TIM17EN;
+	GPIOB_AFRH |= 0x20; // B9 (TIM17_CH1)
+	GPIOB_PUPDR |= 0x40000; // B9 (pull-up)
+	GPIOB_MODER &= ~0x40000; // B9 (TIM17_CH1)
+	nvic_set_priority(NVIC_TIM17_FDCAN_IT1_IRQ, 0x40);
+#else
+	RCC_APBENR1 |= RCC_APBENR1_TIM3EN;
+	GPIOC_AFRL |= 0x1000000; // C6 (TIM3_CH1)
+	GPIOC_PUPDR |= 0x1000; // C6 (pull-up)
+	GPIOC_MODER &= ~0x1000; // C6 (TIM3_CH1)
+	nvic_set_priority(NVIC_TIM34_IRQ, 0x40);
+#endif
 #endif
 	nvic_set_priority(NVIC_USART1_IRQ, 0x80);
 	nvic_set_priority(NVIC_USART2_LPUART2_IRQ, 0x40);
 	nvic_set_priority(NVIC_DMA1_CHANNEL1_IRQ, 0x40); // TIM3 or TIM15 or USART2_RX
 	nvic_set_priority(NVIC_DMA1_CHANNEL2_3_IRQ, 0x80); // USART1_TX
-	nvic_set_priority(NVIC_DMA1_CHANNEL4_7_DMAMUX_IRQ, 0x80); // ADC
+	nvic_set_priority(NVIC_DMA1_CHANNEL4_7_DMAMUX_IRQ, 0x80); // ADC, WS2812
 
 	nvic_enable_irq(NVIC_TIM1_BRK_UP_TRG_COM_IRQ);
 	nvic_enable_irq(NVIC_TIM2_IRQ);
 	nvic_enable_irq(NVIC_TIM34_IRQ);
 	nvic_enable_irq(NVIC_TIM15_IRQ);
+	nvic_enable_irq(NVIC_TIM16_FDCAN_IT0_IRQ);
+	nvic_enable_irq(NVIC_TIM17_FDCAN_IT1_IRQ);
 	nvic_enable_irq(NVIC_USART1_IRQ);
 	nvic_enable_irq(NVIC_USART2_LPUART2_IRQ);
 	nvic_enable_irq(NVIC_DMA1_CHANNEL1_IRQ);
@@ -175,7 +200,7 @@ skip:
 	TIM2_CCER |= TIM_CCER_CC1E; // IC1 on rising edge on TI1 (COMP1_OUT)
 #endif
 
-	ADC_CFGR2(ADC1) = ADC_CFGR2_CKMODE_PCLK_DIV4 << ADC_CFGR2_CKMODE_SHIFT;
+	ADC_CFGR2(ADC1) = ADC_CFGR2_LFTRIG | ADC_CFGR2_CKMODE_PCLK_DIV4 << ADC_CFGR2_CKMODE_SHIFT;
 	ADC_CCR(ADC1) = ADC_CCR_VREFEN | ADC_CCR_TSEN;
 	ADC_CR(ADC1) = ADC_CR_ADVREGEN;
 	TIM6_PSC = 0;
@@ -303,7 +328,9 @@ void io_serial(void) {
 	nvic_clear_pending_irq(NVIC_TIM15_IRQ);
 	RCC_APBENR1 |= RCC_APBENR1_USART2EN;
 	GPIOA_AFRL = (GPIOA_AFRL & ~0xf00) | 0x100; // A2 (USART2_TX)
+#ifdef IO_RXTX
 	GPIOA_AFRH |= 0x10000000; // A15 (USART2_RX)
+#endif
 	DMAMUX1_CxCR(1) = DMAMUX_CxCR_DMAREQ_ID_USART2_RX;
 	DMAMUX1_CxCR(5) = DMAMUX_CxCR_DMAREQ_ID_USART2_TX;
 }

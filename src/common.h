@@ -79,6 +79,7 @@ typedef struct {
 	char throt_rev;
 	char throt_brk;
 	char throt_set;
+	char throt_ztc;
 	char throt_cal;
 	uint16_t throt_min;
 	uint16_t throt_mid;
@@ -86,16 +87,20 @@ typedef struct {
 	uint16_t analog_min;
 	uint16_t analog_max;
 	char input_mode;
-	char input_chid;
+	char input_ch1;
+	char input_ch2;
 	char telem_mode;
 	char telem_phid;
 	char telem_poles;
+	int16_t telem_volt;
+	int16_t telem_curr;
 	uint16_t prot_stall;
 	char prot_temp;
 	char prot_sens;
 	char prot_volt;
 	char prot_cells;
 	uint16_t prot_curr;
+	char prot_park;
 	char music[256];
 	char volume;
 	char beacon;
@@ -107,20 +112,21 @@ typedef struct {
 	int Kp, Ki, Kd, Li, i, x;
 } PID;
 
-typedef void (*Func)(void);
-
 extern char _boot[], _cfg[], _cfg_start[], _cfg_end[], _rom[], _ram[], _eod[], _vec[]; // Linker exports
 extern const uint16_t sinedata[];
 extern const Cfg cfgdata;
 extern Cfg cfg;
-extern int throt, ertm, erpm, temp1, temp2, volt, curr, csum, dshotval, beepval;
-extern char analog, telreq, telmode, flipdir, beacon, dshotext;
+extern int throt, brake, ertm, erpm, temp1, temp2, volt, curr, csum, dshotval, beepval;
+extern char analog, telreq, telmode, telphid, flipdir, beacon, dshotext, rearm, auxup;
+extern uint32_t tick;
 
 void init(void);
 void initio(void);
 void initgpio(void);
 void initled(void);
 void inittelem(void);
+void sendtelem(void);
+void sendtelemdata(const char *buf, int len);
 int hallcode(void);
 void ledctl(int x);
 void hsictl(int x);
@@ -129,12 +135,13 @@ void io_serial(void);
 void io_analog(void);
 void adctrig(void);
 void adcdata(int t, int u, int v, int c, int a);
-void delay(int ms, Func f);
-void kisstelem(void);
-void autotelem(void);
+void delay(uint32_t x, void (*f)(void));
 int execcmd(char *str);
-char crc8(const char *buf, int len);
-char crc8dvbs2(const char *buf, int len);
+int execcrsfcmd(const char *buf, int len, char *res);
+uint8_t crc8(const char *buf, int len);
+uint8_t crc8dvbs2(const char *buf, int len);
+uint16_t crc16ccitt(const char *buf, int len);
+uint16_t crc16xmodem(const char *buf, int len);
 int scale(int x, int a1, int a2, int b1, int b2);
 int smooth(int *s, int x, int n);
 void initpid(PID *pid, int x);
@@ -152,12 +159,18 @@ static inline int clamp(int x, int a, int b) {return min(max(x, a), b);}
 
 // Temperature sensors
 
+static inline int NTC10K3455LO2K(int x) {
+	return (x < 2338 ? (x - 1650) * 46 + 74841 : (x - 2640) * 83 + 132044) >> 8;
+}
+
 static inline int NTC10K3455UP2K(int x) {
-	if (x > 3200) return 0;
 	return (x > 961 ? (x - 1650) * -46 + 74841 : (x - 660) * -83 + 132044) >> 8;
 }
 
 static inline int NTC10K3455LO10K(int x) {
-	if (x < 100) return 0;
 	return (x < 2762 ? (x - 1650) * 36 + 25600 : (x - 3036) * 151 + 107130) >> 8;
+}
+
+static inline int NTC10K3455UP10K(int x) {
+	return (x > 537 ? (x - 1650) * -36 + 25600 : (x - 264) * -151 + 107130) >> 8;
 }
